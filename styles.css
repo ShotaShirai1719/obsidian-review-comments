@@ -317,6 +317,10 @@
   padding-inline: 0;
 }
 
+.review-comment-panel > .setting-item:not(.review-comment-select-bar) .setting-item-name {
+  overflow-wrap: anywhere;
+}
+
 .review-comment-total {
   display: inline-block;
   margin-inline-start: 6px;
