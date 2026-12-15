@@ -103,6 +103,7 @@ Open the comments panel from the left ribbon (speech-bubble icon) or via `Review
 
 - Click a card or `Jump` → jump to the corresponding location in the document
 - `Reply` button → append a reply to the thread
+- Choose `Select`, check individual threads or select all, then choose `Export .md`. Each export creates a new Markdown file in `Review Comments/exported/` with the selected highlights, comments and replies in note order. The source note and resolution status stay unchanged. Switching notes or editing the source clears the selection.
 - `Resolve` button → append the thread to the resolved comments file, then replace `{==text==}{>>...<<}` with `text`. If the note changed since the card was drawn, the resolve is refused instead of overwriting the wrong range.
 
 ## AI integration

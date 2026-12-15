@@ -1,4 +1,4 @@
-import { App, TFile, normalizePath } from "obsidian";
+import { App, TFile, moment, normalizePath } from "obsidian";
 import {
   CommentThread,
   ParsedMeta,
@@ -210,6 +210,62 @@ export async function exportComments(
   return { count: records.length, path };
 }
 
+function threadBody(thread: CommentThread): string[] {
+  const [head, ...replies] = thread.entries;
+  const lines = ["> " + thread.highlighted.split("\n").join("\n> "), "", head.body];
+  for (const reply of replies) {
+    lines.push("", `**${reply.author} · ${reply.date}**`, "", reply.body);
+  }
+  return lines;
+}
+
+const EXPORT_FOLDER = "Review Comments/exported";
+
+// 単独のハイライトから次のコメントまでをひとつの引用として出力しない。
+function isAmbiguous(thread: CommentThread): boolean {
+  const marker = /\{==|==\}|\{>>|<<\}/;
+  const id = thread.entries[0].id;
+  return marker.test(thread.rawHighlighted) ||
+    thread.rawMetaBlocks.some(raw => marker.test(raw)) ||
+    thread.entries.some(entry => id && entry.id && entry.id !== id);
+}
+
+/** 選択順ではなく、ノート内の順序で渡されたスレッドだけを新規ファイルに保存する。 */
+export async function exportSelectedComments(
+  plugin: ReviewCommentsPlugin,
+  basename: string,
+  threads: CommentThread[]
+): Promise<string> {
+  if (!threads.length) throw new Error("Empty selection");
+  const { app, settings } = plugin;
+  if (threads.some(isAmbiguous)) {
+    throw new Error(plugin.i18n.t("notice.ambiguousSelection"));
+  }
+  // 再生成時に削除されるコメントノートと、解決済みの置き場には混ぜない。
+  for (const dir of [settings.commentNotesFolder, settings.resolvedFolder]) {
+    if (normalizePath(dir).toLowerCase() === EXPORT_FOLDER.toLowerCase()) {
+      throw new Error(plugin.i18n.t("notice.exportFolderConflict"));
+    }
+  }
+  const lines = [`# ${basename}`];
+  threads.forEach((thread, i) => {
+    const head = thread.entries[0];
+    const meta = [head.type, head.author, head.date].filter(Boolean).join(" · ");
+    lines.push("", `## ${i + 1}. ${meta}`, "", ...threadBody(thread));
+  });
+  const body = lines.join("\n") + "\n";
+  const name = Array.from(basename).slice(0, 80).join("");
+  const stem = `${EXPORT_FOLDER}/${name} - ${moment().format("YYYY-MM-DD HHmmss")}`;
+  await ensureFolder(app, EXPORT_FOLDER);
+  // 同じ秒の再実行でも、既存ファイルを上書きしない。
+  for (let n = 1; ; n++) {
+    const path = stem + (n === 1 ? "" : ` (${n})`) + ".md";
+    if (app.vault.getAbstractFileByPath(path)) continue;
+    await app.vault.create(path, body);
+    return path;
+  }
+}
+
 /**
  * 解決したコメントの控えを追記する。ノート側からは記法を外すため、ここが
  * 対応済みの唯一の置き場になる
@@ -235,13 +291,8 @@ export async function appendResolved(
     `- 識別子: ${head.id ?? "なし"}`,
     `- 解決した日: ${resolvedOn}`,
     "",
-    "> " + thread.highlighted.split("\n").join("\n> "),
-    "",
-    head.body,
+    ...threadBody(thread),
   ];
-  for (const reply of thread.entries.slice(1)) {
-    lines.push("", `**${reply.author} · ${reply.date}**`, "", reply.body);
-  }
 
   const block = lines.join("\n") + "\n";
   const existing = app.vault.getFileByPath(path);
