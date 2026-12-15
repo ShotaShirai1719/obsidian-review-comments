@@ -316,6 +316,28 @@
   flex: none;
 }
 
+/* 見出しの操作はテキストだけにし、クリック領域は通常のボタンと揃える。 */
+.review-comment-panel > .setting-item .setting-item-control > button {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  cursor: pointer;
+}
+
+.review-comment-panel > .setting-item .setting-item-control > button:hover:not(:disabled) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.review-comment-panel > .setting-item .setting-item-control > button:focus-visible {
+  color: var(--text-accent);
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
 .review-comment-list {
   position: relative;
   flex: 1 1 auto;
@@ -359,15 +381,11 @@
   margin-bottom: 10px;
 }
 
-/* 右下に重なるステータスバーの分だけ余白を取る。 */
-body:not(.is-mobile) .mod-right-split .workspace-tabs:last-child .review-comment-select-footer {
-  padding-bottom: var(--status-bar-height, 28px);
-}
-
 .review-comment-select-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  padding-bottom: var(--size-2-3, 6px);
 }
 
 .review-comment-select-actions button {
