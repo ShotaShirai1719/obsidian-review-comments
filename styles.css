@@ -306,47 +306,83 @@
 }
 
 /* Side panel cards */
-.review-comment-select-bar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+.review-comment-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.review-comment-panel > .setting-item {
+  flex: none;
+}
+
+.review-comment-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.review-comment-select-bar .setting-item-name {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 8px 0;
-  margin-bottom: 8px;
-  background: var(--background-secondary);
-  border-bottom: 1px solid var(--background-modifier-border);
+  gap: 8px;
   font-size: var(--font-ui-small);
 }
 
-.review-comment-select-bar label {
+.review-comment-select-bar label,
+.review-comment-select-footer label {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  cursor: pointer;
 }
 
 .review-comment-select-bar span[aria-live] {
-  margin-inline-end: auto;
   color: var(--text-muted);
+  font-weight: normal;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.review-comment-select-footer {
+  flex: none;
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 10px;
+}
+
+.review-comment-select-footer label {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+/* 右下に重なるステータスバーの分だけ余白を取る。 */
+body:not(.is-mobile) .mod-right-split .workspace-tabs:last-child .review-comment-select-footer {
+  padding-bottom: var(--status-bar-height, 28px);
 }
 
 .review-comment-select-actions {
   display: flex;
-  flex: 1 0 100%;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .review-comment-select-actions button {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--font-ui-small);
 }
 
-.review-comment-select-bar button {
-  font-size: var(--font-ui-smaller);
-  padding: 4px 8px;
+.review-comment-select-actions svg {
+  display: block;
+  width: 15px;
+  height: 15px;
 }
 
 label.review-comment-card {
