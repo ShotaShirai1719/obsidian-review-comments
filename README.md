@@ -103,7 +103,7 @@ Open the comments panel from the left ribbon (speech-bubble icon) or via `Review
 
 - Click a card or `Jump` → jump to the corresponding location in the document
 - `Reply` button → append a reply to the thread
-- Choose `Export` at the top of the panel to select one or more threads. At the bottom, choose `Copy` for plain text formatted as Markdown or `Export` to save the same text as a new file in `Review Comments/exported/`. Both include the note title and the selected highlights, comments and replies in note order. When available, the nearest heading is included by default. Uncheck `Include headings` to leave it out. Neither action resolves comments or edits the source. Switching notes or editing the source clears the selection.
+- Choose `Select` at the top of the panel and check one or more threads. At the bottom, choose `Copy` for plain text formatted as Markdown or `Export` to save the same text as a new file in `Review Comments/exported/`. Both include the note title and the selected highlights, comments and replies in note order. When available, the nearest heading is included by default. Uncheck `Include headings` to leave it out. Neither action resolves comments or edits the source. Switching notes or editing the source clears the selection.
 - `Resolve` button → append the thread to the resolved comments file, then replace `{==text==}{>>...<<}` with `text`. If the note changed since the card was drawn, the resolve is refused instead of overwriting the wrong range.
 
 ## AI integration

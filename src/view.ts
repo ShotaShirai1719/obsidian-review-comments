@@ -483,10 +483,15 @@ export class CommentsView extends ItemView {
     }
 
     const file = mdView.file;
+    if (!this.selection) {
+      heading.nameEl.createSpan({ cls: "review-comment-total", text: String(matches.length) });
+    }
     if (!this.selection && file && this.editingOffset === null) {
       heading.addButton(btn => {
         btn.setTooltip(this.plugin.i18n.t("panel.exportHint"));
-        btn.setButtonText(this.plugin.i18n.t("panel.export")).onClick(() => {
+        setIcon(btn.buttonEl.createSpan({ attr: { "aria-hidden": "true" } }), "list-checks");
+        btn.buttonEl.createSpan({ text: this.plugin.i18n.t("panel.select") });
+        btn.onClick(() => {
           this.clearScheduledRender();
           this.selection = {
             view: mdView, file, text, offsets: new Set(), saving: false,

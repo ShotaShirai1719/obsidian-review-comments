@@ -314,14 +314,33 @@
 
 .review-comment-panel > .setting-item {
   flex: none;
+  padding-inline: 0;
+}
+
+.review-comment-total {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: 1em;
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  vertical-align: middle;
 }
 
 /* 見出しの操作はテキストだけにし、クリック領域は通常のボタンと揃える。 */
 .review-comment-panel > .setting-item .setting-item-control > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 6px;
   background: transparent;
   border: none;
   box-shadow: none;
-  color: var(--text-muted);
+  color: var(--text-accent);
   font-size: var(--font-ui-small);
   font-weight: var(--font-medium);
   cursor: pointer;
@@ -329,7 +348,7 @@
 
 .review-comment-panel > .setting-item .setting-item-control > button:hover:not(:disabled) {
   background: var(--background-modifier-hover);
-  color: var(--text-normal);
+  color: var(--text-accent-hover);
 }
 
 .review-comment-panel > .setting-item .setting-item-control > button:focus-visible {
@@ -363,7 +382,7 @@
 }
 
 .review-comment-select-bar span[aria-live] {
-  color: var(--text-muted);
+  color: var(--text-accent);
   font-weight: normal;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -372,20 +391,20 @@
 .review-comment-select-footer {
   flex: none;
   border-top: 1px solid var(--background-modifier-border);
-  padding-top: 10px;
+  padding-top: var(--size-4-2, 8px);
 }
 
 .review-comment-select-footer label {
   font-size: var(--font-ui-small);
   color: var(--text-muted);
-  margin-bottom: 10px;
+  margin-bottom: var(--size-4-2, 8px);
 }
 
 .review-comment-select-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding-bottom: var(--size-2-3, 6px);
+  padding-bottom: var(--size-4-3, 12px);
 }
 
 .review-comment-select-actions button {
@@ -397,6 +416,7 @@
   font-size: var(--font-ui-small);
 }
 
+.review-comment-panel > .setting-item .setting-item-control > button svg,
 .review-comment-select-actions svg {
   display: block;
   width: 15px;
