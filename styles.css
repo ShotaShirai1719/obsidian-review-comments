@@ -333,6 +333,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.review-comment-select-actions {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.review-comment-select-actions button {
+  flex: 1 1 auto;
+}
+
 .review-comment-select-bar button {
   font-size: var(--font-ui-smaller);
   padding: 4px 8px;

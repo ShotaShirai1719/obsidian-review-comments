@@ -20,7 +20,7 @@ import {
 } from "./comment-format";
 import { CommentInputModal } from "./modal";
 import { attachDictationButton } from "./dictation";
-import { appendResolved, exportSelectedComments } from "./store";
+import { appendResolved, commentHeadings, exportSelectedComments, selectionMarkdown } from "./store";
 
 // 打鍵ごとに全文を読み直すと大きなノートで重くなるため、少し待ってから描画する
 const RENDER_DELAY_MS = 150;
@@ -30,6 +30,8 @@ interface CommentSelection {
   file: TFile;
   text: string;
   offsets: Set<number>;
+  headings: ReturnType<typeof commentHeadings>;
+  includeHeadings: boolean;
   saving: boolean;
 }
 
@@ -334,8 +336,19 @@ export class CommentsView extends ItemView {
     const all = label.createEl("input", { type: "checkbox" });
     label.createSpan({ text: i18n.t("panel.selectAll") });
     const count = bar.createSpan({ attr: { "aria-live": "polite" } });
+    const addHeadingOption = () => {
+      const option = bar.createEl("label");
+      const input = option.createEl("input", { type: "checkbox" });
+      input.checked = selection.includeHeadings;
+      input.onchange = () => { selection.includeHeadings = input.checked; };
+      option.createSpan({ text: i18n.t("panel.includeHeadings") });
+      return input;
+    };
+    const sections = selection.headings.size ? addHeadingOption() : null;
     const cancel = bar.createEl("button", { text: i18n.t("panel.cancel") });
-    const save = bar.createEl("button", {
+    const actions = bar.createDiv({ cls: "review-comment-select-actions" });
+    const copy = actions.createEl("button", { text: i18n.t("panel.copyMarkdown") });
+    const save = actions.createEl("button", {
       text: i18n.t("panel.exportMarkdown"),
       cls: "mod-cta",
     });
@@ -345,7 +358,8 @@ export class CommentsView extends ItemView {
       all.indeterminate = offsets.size > 0 && !all.checked;
       count.setText(`${offsets.size} / ${matches.length}`);
       all.disabled = cancel.disabled = selection.saving;
-      save.disabled = !offsets.size || selection.saving;
+      if (sections) sections.disabled = selection.saving;
+      save.disabled = copy.disabled = !offsets.size || selection.saving;
       for (const [offset, input] of inputs) {
         input.checked = offsets.has(offset);
         input.disabled = selection.saving;
@@ -360,7 +374,7 @@ export class CommentsView extends ItemView {
       this.selection = null;
       this.renderComments();
     };
-    save.onclick = async () => {
+    const send = async (action: "copy" | "export") => {
       if (this.selection !== selection || selection.saving || !offsets.size) return;
       if (!this.isCurrent(selection)) {
         this.renderComments();
@@ -370,12 +384,18 @@ export class CommentsView extends ItemView {
       update();
       const selected = matches.filter(m => offsets.has(m.offset));
       try {
-        const path = await exportSelectedComments(
-          this.plugin, selection.file.basename, selected
+        const { basename } = selection.file;
+        const markdown = selectionMarkdown(
+          this.plugin, basename, selected, selection.includeHeadings ? selection.headings : undefined
         );
-        new Notice(i18n.t("notice.commentsExported", {
-          count: String(selected.length), path,
-        }));
+        const count = String(selected.length);
+        if (action === "copy") {
+          await this.containerEl.win.navigator.clipboard.writeText(markdown);
+          new Notice(i18n.t("notice.commentsCopied", { count }));
+        } else {
+          const path = await exportSelectedComments(this.plugin, basename, markdown);
+          new Notice(i18n.t("notice.commentsExported", { count, path }));
+        }
         if (this.selection === selection) {
           this.selection = null;
           this.renderComments();
@@ -383,10 +403,12 @@ export class CommentsView extends ItemView {
       } catch (error) {
         selection.saving = false;
         const message = error instanceof Error ? error.message : String(error);
-        new Notice(i18n.t("notice.exportFailed", { message }));
+        new Notice(i18n.t(action === "copy" ? "notice.copyFailed" : "notice.exportFailed", { message }));
         if (this.selection === selection) this.renderComments();
       }
     };
+    copy.onclick = () => send("copy");
+    save.onclick = () => send("export");
     const addCheckbox = (header: HTMLElement, thread: CommentThread) => {
       const input = header.createEl("input", { type: "checkbox" });
       input.onchange = () => {
@@ -439,6 +461,9 @@ export class CommentsView extends ItemView {
           this.clearScheduledRender();
           this.selection = {
             view: mdView, file, text, offsets: new Set(), saving: false,
+            headings: commentHeadings(text, file.basename, matches,
+              this.app.metadataCache.getFileCache(file)?.headings),
+            includeHeadings: true,
           };
           this.renderComments();
           container.querySelector<HTMLInputElement>(".review-comment-select-bar input")

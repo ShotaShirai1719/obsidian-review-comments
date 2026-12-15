@@ -1,4 +1,4 @@
-import { App, TFile, moment, normalizePath } from "obsidian";
+import { App, HeadingCache, TFile, moment, normalizePath } from "obsidian";
 import {
   CommentThread,
   ParsedMeta,
@@ -210,15 +210,6 @@ export async function exportComments(
   return { count: records.length, path };
 }
 
-function threadBody(thread: CommentThread): string[] {
-  const [head, ...replies] = thread.entries;
-  const lines = ["> " + thread.highlighted.split("\n").join("\n> "), "", head.body];
-  for (const reply of replies) {
-    lines.push("", `**${reply.author} · ${reply.date}**`, "", reply.body);
-  }
-  return lines;
-}
-
 const EXPORT_FOLDER = "Review Comments/exported";
 
 // 単独のハイライトから次のコメントまでをひとつの引用として出力しない。
@@ -230,30 +221,78 @@ function isAmbiguous(thread: CommentThread): boolean {
     thread.entries.some(entry => id && entry.id && entry.id !== id);
 }
 
-/** 選択順ではなく、ノート内の順序で渡されたスレッドだけを新規ファイルに保存する。 */
-export async function exportSelectedComments(
+// 見出しは直前の1つだけ。キャッシュと本文が合わない場合や、別のコメントを含む場合は省く。
+export function commentHeadings(
+  text: string, basename: string, threads: CommentThread[], headings: HeadingCache[] = []
+): Map<number, HeadingCache> {
+  const result = new Map<number, HeadingCache>();
+  let index = 0;
+  for (const thread of threads) {
+    while (index < headings.length && headings[index].position.start.offset <= thread.offset) {
+      index++;
+    }
+    if (!index) continue;
+    const section = headings[index - 1];
+    const title = section.heading.trim();
+    const { start, end } = section.position;
+    if (!title || title === basename || end.offset > thread.offset) continue;
+    const line = text.slice(start.offset, end.offset);
+    if (!line.includes(title) || /[\r\n]/.test(title) || /\{==|\{>>/.test(line)) continue;
+    result.set(thread.offset, section);
+  }
+  return result;
+}
+
+/** クリップボードとファイルで同じ Markdown を使う。 */
+export function selectionMarkdown(
   plugin: ReviewCommentsPlugin,
   basename: string,
-  threads: CommentThread[]
-): Promise<string> {
+  threads: CommentThread[],
+  headings?: Map<number, HeadingCache>
+): string {
   if (!threads.length) throw new Error("Empty selection");
-  const { app, settings } = plugin;
   if (threads.some(isAmbiguous)) {
     throw new Error(plugin.i18n.t("notice.ambiguousSelection"));
   }
+  const blocks = [`# ${basename}`];
+  let previous: HeadingCache | undefined;
+  threads.forEach((thread, i) => {
+    const section = headings?.get(thread.offset);
+    if (section && section !== previous) {
+      blocks.push(`## ${section.heading.trim()}`);
+    } else if (i) {
+      blocks.push("---");
+    }
+    previous = section;
+    const [head, ...replies] = thread.entries;
+    const number = threads.length > 1 ? `**${i + 1}.** ` : "";
+    const meta = [head.author, head.date].filter(Boolean).join(" · ");
+    blocks.push(
+      `${number}\`${head.type}\`${meta ? " · " + meta : ""}`,
+      "> " + thread.highlighted.split("\n").join("\n> "),
+      head.body
+    );
+    if (replies.length) {
+      blocks.push(replies.map(reply => {
+        const by = [reply.author, reply.date].filter(Boolean).join(" · ");
+        const body = reply.body.replace(/\n/g, "\n  ");
+        return by ? `- ↳ *${by}*  \n  ${body}` : `- ↳ ${body}`;
+      }).join("\n"));
+    }
+  });
+  return blocks.join("\n\n") + "\n";
+}
+
+export async function exportSelectedComments(
+  plugin: ReviewCommentsPlugin, basename: string, body: string
+): Promise<string> {
+  const { app, settings } = plugin;
   // 再生成時に削除されるコメントノートと、解決済みの置き場には混ぜない。
   for (const dir of [settings.commentNotesFolder, settings.resolvedFolder]) {
     if (normalizePath(dir).toLowerCase() === EXPORT_FOLDER.toLowerCase()) {
       throw new Error(plugin.i18n.t("notice.exportFolderConflict"));
     }
   }
-  const lines = [`# ${basename}`];
-  threads.forEach((thread, i) => {
-    const head = thread.entries[0];
-    const meta = [head.type, head.author, head.date].filter(Boolean).join(" · ");
-    lines.push("", `## ${i + 1}. ${meta}`, "", ...threadBody(thread));
-  });
-  const body = lines.join("\n") + "\n";
   const name = Array.from(basename).slice(0, 80).join("");
   const stem = `${EXPORT_FOLDER}/${name} - ${moment().format("YYYY-MM-DD HHmmss")}`;
   await ensureFolder(app, EXPORT_FOLDER);
@@ -291,8 +330,13 @@ export async function appendResolved(
     `- 識別子: ${head.id ?? "なし"}`,
     `- 解決した日: ${resolvedOn}`,
     "",
-    ...threadBody(thread),
+    "> " + thread.highlighted.split("\n").join("\n> "),
+    "",
+    head.body,
   ];
+  for (const reply of thread.entries.slice(1)) {
+    lines.push("", `**${reply.author} · ${reply.date}**`, "", reply.body);
+  }
 
   const block = lines.join("\n") + "\n";
   const existing = app.vault.getFileByPath(path);
