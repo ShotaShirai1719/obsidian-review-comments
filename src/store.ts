@@ -1,4 +1,4 @@
-import { App, TFile, normalizePath } from "obsidian";
+import { App, HeadingCache, TFile, moment, normalizePath } from "obsidian";
 import {
   CommentThread,
   ParsedMeta,
@@ -208,6 +208,101 @@ export async function exportComments(
   );
 
   return { count: records.length, path };
+}
+
+const EXPORT_FOLDER = "Review Comments/exported";
+
+// 単独のハイライトから次のコメントまでをひとつの引用として出力しない。
+function isAmbiguous(thread: CommentThread): boolean {
+  const marker = /\{==|==\}|\{>>|<<\}/;
+  const id = thread.entries[0].id;
+  return marker.test(thread.rawHighlighted) ||
+    thread.rawMetaBlocks.some(raw => marker.test(raw)) ||
+    thread.entries.some(entry => id && entry.id && entry.id !== id);
+}
+
+// 見出しは直前の1つだけ。キャッシュと本文が合わない場合や、別のコメントを含む場合は省く。
+export function commentHeadings(
+  text: string, basename: string, threads: CommentThread[], headings: HeadingCache[] = []
+): Map<number, HeadingCache> {
+  const result = new Map<number, HeadingCache>();
+  let index = 0;
+  for (const thread of threads) {
+    while (index < headings.length && headings[index].position.start.offset <= thread.offset) {
+      index++;
+    }
+    if (!index) continue;
+    const section = headings[index - 1];
+    const title = section.heading.trim();
+    const { start, end } = section.position;
+    if (!title || title === basename || end.offset > thread.offset) continue;
+    const line = text.slice(start.offset, end.offset);
+    if (!line.includes(title) || /[\r\n]/.test(title) || /\{==|\{>>/.test(line)) continue;
+    result.set(thread.offset, section);
+  }
+  return result;
+}
+
+/** クリップボードとファイルで同じ Markdown を使う。 */
+export function selectionMarkdown(
+  plugin: ReviewCommentsPlugin,
+  basename: string,
+  threads: CommentThread[],
+  headings?: Map<number, HeadingCache>
+): string {
+  if (!threads.length) throw new Error("Empty selection");
+  if (threads.some(isAmbiguous)) {
+    throw new Error(plugin.i18n.t("notice.ambiguousSelection"));
+  }
+  const blocks = [`# ${basename}`];
+  let previous: HeadingCache | undefined;
+  threads.forEach((thread, i) => {
+    const section = headings?.get(thread.offset);
+    if (section && section !== previous) {
+      blocks.push(`## ${section.heading.trim()}`);
+    } else if (i) {
+      blocks.push("---");
+    }
+    previous = section;
+    const [head, ...replies] = thread.entries;
+    const number = threads.length > 1 ? `**${i + 1}.** ` : "";
+    const meta = [head.author, head.date].filter(Boolean).join(" · ");
+    blocks.push(
+      `${number}\`${head.type}\`${meta ? " · " + meta : ""}`,
+      "> " + thread.highlighted.split("\n").join("\n> "),
+      head.body
+    );
+    if (replies.length) {
+      blocks.push(replies.map(reply => {
+        const by = [reply.author, reply.date].filter(Boolean).join(" · ");
+        const body = reply.body.replace(/\n/g, "\n  ");
+        return by ? `- ↳ *${by}*  \n  ${body}` : `- ↳ ${body}`;
+      }).join("\n"));
+    }
+  });
+  return blocks.join("\n\n") + "\n";
+}
+
+export async function exportSelectedComments(
+  plugin: ReviewCommentsPlugin, basename: string, body: string
+): Promise<string> {
+  const { app, settings } = plugin;
+  // 再生成時に削除されるコメントノートと、解決済みの置き場には混ぜない。
+  for (const dir of [settings.commentNotesFolder, settings.resolvedFolder]) {
+    if (normalizePath(dir).toLowerCase() === EXPORT_FOLDER.toLowerCase()) {
+      throw new Error(plugin.i18n.t("notice.exportFolderConflict"));
+    }
+  }
+  const name = Array.from(basename).slice(0, 80).join("");
+  const stem = `${EXPORT_FOLDER}/${name} - ${moment().format("YYYY-MM-DD HHmmss")}`;
+  await ensureFolder(app, EXPORT_FOLDER);
+  // 同じ秒の再実行でも、既存ファイルを上書きしない。
+  for (let n = 1; ; n++) {
+    const path = stem + (n === 1 ? "" : ` (${n})`) + ".md";
+    if (app.vault.getAbstractFileByPath(path)) continue;
+    await app.vault.create(path, body);
+    return path;
+  }
 }
 
 /**

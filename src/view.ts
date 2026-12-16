@@ -2,7 +2,9 @@ import {
   ItemView,
   MarkdownView,
   Notice,
+  setIcon,
   Setting,
+  TFile,
   WorkspaceLeaf,
 } from "obsidian";
 import type ReviewCommentsPlugin from "./main";
@@ -12,17 +14,56 @@ import {
   buildReplyThread,
   buildThreadWithNewBody,
   formatDate,
+  parseMeta,
   parseThreads,
   prepareCommentBody,
   sanitizeAuthor,
 } from "./comment-format";
 import { CommentInputModal } from "./modal";
 import { attachDictationButton } from "./dictation";
-import { appendResolved } from "./store";
+import { appendResolved, commentHeadings, exportSelectedComments, selectionMarkdown } from "./store";
 import { isSubmitEnter } from "./keys";
 
 // 打鍵ごとに全文を読み直すと大きなノートで重くなるため、少し待ってから描画する
 const RENDER_DELAY_MS = 150;
+
+interface CommentSelection {
+  view: MarkdownView;
+  file: TFile;
+  text: string;
+  offsets: Set<number>;
+  headings: ReturnType<typeof commentHeadings>;
+  includeHeadings: boolean;
+  saving: boolean;
+}
+
+// 表内の区切りだけを戻す。本文や元の記法、編集・解決時の処理は変えない。
+function forExport(thread: CommentThread): CommentThread {
+  const entries = thread.rawMetaBlocks.map((raw, i) => {
+    const normalized = raw.replace(
+      /^((?:rc-[a-z0-9]{6}\\?\|)?[^|]+\|[^|]+\|[A-Z]+:)/,
+      header => header.replace(/\\\|/g, "|")
+    );
+    return normalized === raw ? thread.entries[i] : parseMeta(normalized);
+  });
+  return { ...thread, entries };
+}
+
+// 操作ボタンの有無でカードの高さが変わる。末尾では最終行、それ以外は先頭の可視カードを保つ。
+function listPosition(list: HTMLElement | null) {
+  if (!list?.scrollTop) return null;
+  const file = list.dataset.file;
+  if (list.scrollHeight - list.clientHeight - list.scrollTop <= 1) {
+    return { file, bottom: true } as const;
+  }
+  const cards = list.querySelectorAll<HTMLElement>(".review-comment-card");
+  for (let index = 0; index < cards.length; index++) {
+    const card = cards[index];
+    const inset = list.scrollTop - card.offsetTop;
+    if (inset < card.offsetHeight) return { file, bottom: false, index, inset } as const;
+  }
+  return null;
+}
 
 export class CommentsView extends ItemView {
   plugin: ReviewCommentsPlugin;
@@ -30,6 +71,7 @@ export class CommentsView extends ItemView {
   // 編集中のコメントの開始位置。編集していないときは null
   editingOffset: number | null = null;
   private renderDebounce: number | null = null;
+  private selection: CommentSelection | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: ReviewCommentsPlugin) {
     super(leaf);
@@ -51,7 +93,20 @@ export class CommentsView extends ItemView {
   async onOpen() {
     this.renderComments();
     this.registerEvent(
+      this.app.workspace.on("file-open", () => {
+        if (this.selection || !this.lastMarkdownView) this.scheduleRender();
+      })
+    );
+    this.registerDomEvent(this.contentEl, "keydown", (event) => {
+      if (event.key === "Escape" && this.selection && !this.selection.saving) {
+        event.preventDefault();
+        this.selection = null;
+        this.renderComments();
+      }
+    });
+    this.registerEvent(
       this.app.workspace.on("active-leaf-change", () => {
+        if (this.selection && this.isCurrent(this.selection)) return;
         // 別のファイルへ移ったら編集中の入力は破棄する
         this.editingOffset = null;
         this.scheduleRender();
@@ -68,6 +123,7 @@ export class CommentsView extends ItemView {
 
   async onClose() {
     this.clearScheduledRender();
+    this.selection = null;
   }
 
   // 言語を切り替えたときに呼ぶ。タブのタイトルは作成時の値が残る
@@ -92,8 +148,8 @@ export class CommentsView extends ItemView {
   }
 
   getMarkdownView(): MarkdownView | null {
-    const activeMdView =
-      this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    const workspace = this.plugin.app.workspace;
+    const activeMdView = workspace.getActiveViewOfType(MarkdownView);
     if (activeMdView) {
       this.lastMarkdownView = activeMdView;
       return activeMdView;
@@ -109,8 +165,10 @@ export class CommentsView extends ItemView {
       return this.lastMarkdownView;
     }
 
-    this.lastMarkdownView = null;
-    return null;
+    // サイドバーにフォーカスしたまま再起動した場合も、直近のノートに戻る。
+    const recent = workspace.getMostRecentLeaf()?.view;
+    this.lastMarkdownView = recent instanceof MarkdownView ? recent : null;
+    return this.lastMarkdownView;
   }
 
   jumpTo(mdView: MarkdownView, offset: number, length: number) {
@@ -282,10 +340,126 @@ export class CommentsView extends ItemView {
     this.renderComments();
   }
 
+  private isCurrent(selection: CommentSelection): boolean {
+    const { view, file, text } = selection;
+    const workspace = this.app.workspace;
+    const current = workspace.getActiveViewOfType(MarkdownView)
+      ?? workspace.getMostRecentLeaf()?.view;
+    return current === view && view.file === file && view.editor.getValue() === text;
+  }
+
+  private renderSelectionBar(heading: Setting, selection: CommentSelection, matches: CommentThread[]) {
+    const { offsets } = selection;
+    const { i18n } = this.plugin;
+    heading.settingEl.addClass("review-comment-select-bar");
+    const bar = heading.nameEl;
+    bar.empty();
+    const label = bar.createEl("label");
+    const all = label.createEl("input", { type: "checkbox" });
+    label.createSpan({ text: i18n.t("panel.selectAll") });
+    const count = bar.createSpan({ attr: { "aria-live": "polite" } });
+    const cancel = heading.controlEl.createEl("button", { text: i18n.t("panel.cancel") });
+    const footer = this.contentEl.createDiv({ cls: "review-comment-select-footer" });
+    const addHeadingOption = () => {
+      const option = footer.createEl("label");
+      const input = option.createEl("input", { type: "checkbox" });
+      input.checked = selection.includeHeadings;
+      input.onchange = () => { selection.includeHeadings = input.checked; };
+      option.createSpan({ text: i18n.t("panel.includeHeadings") });
+      return input;
+    };
+    const sections = selection.headings.size ? addHeadingOption() : null;
+    const actions = footer.createDiv({ cls: "review-comment-select-actions" });
+    const actionButton = (icon: string, text: string, hint: string) => {
+      const button = actions.createEl("button", { attr: { title: hint, "aria-label": hint } });
+      setIcon(button.createSpan(), icon);
+      button.createSpan({ text });
+      return button;
+    };
+    const copy = actionButton("copy", i18n.t("panel.copy"), i18n.t("panel.copyMarkdown"));
+    const save = actionButton("file-down", i18n.t("panel.export"), i18n.t("panel.exportMarkdown"));
+    save.addClass("mod-cta");
+    const inputs = new Map<number, HTMLInputElement>();
+    const update = () => {
+      all.checked = offsets.size === matches.length;
+      all.indeterminate = offsets.size > 0 && !all.checked;
+      count.setText(`${offsets.size} / ${matches.length}`);
+      all.disabled = cancel.disabled = selection.saving;
+      if (sections) sections.disabled = selection.saving;
+      save.disabled = copy.disabled = !offsets.size || selection.saving;
+      for (const [offset, input] of inputs) {
+        input.checked = offsets.has(offset);
+        input.disabled = selection.saving;
+      }
+    };
+    all.onchange = () => {
+      offsets.clear();
+      if (all.checked) matches.forEach(m => offsets.add(m.offset));
+      update();
+    };
+    cancel.onclick = () => {
+      this.selection = null;
+      this.renderComments();
+    };
+    const send = async (action: "copy" | "export") => {
+      if (this.selection !== selection || selection.saving || !offsets.size) return;
+      if (!this.isCurrent(selection)) {
+        this.renderComments();
+        return;
+      }
+      selection.saving = true;
+      update();
+      const selected = matches.filter(m => offsets.has(m.offset));
+      try {
+        const { basename } = selection.file;
+        const markdown = selectionMarkdown(
+          this.plugin, basename, selected, selection.includeHeadings ? selection.headings : undefined
+        );
+        const count = String(selected.length);
+        if (action === "copy") {
+          await this.containerEl.win.navigator.clipboard.writeText(markdown);
+          new Notice(i18n.t("notice.commentsCopied", { count }));
+        } else {
+          const path = await exportSelectedComments(this.plugin, basename, markdown);
+          new Notice(i18n.t("notice.commentsExported", { count, path }));
+        }
+        if (this.selection === selection) {
+          this.selection = null;
+          this.renderComments();
+        }
+      } catch (error) {
+        selection.saving = false;
+        const message = error instanceof Error ? error.message : String(error);
+        new Notice(i18n.t(action === "copy" ? "notice.copyFailed" : "notice.exportFailed", { message }));
+        if (this.selection === selection) this.renderComments();
+      }
+    };
+    copy.onclick = () => send("copy");
+    save.onclick = () => send("export");
+    const addCheckbox = (header: HTMLElement, thread: CommentThread) => {
+      const input = header.createEl("input", { type: "checkbox" });
+      input.onchange = () => {
+        if (input.checked) offsets.add(thread.offset);
+        else offsets.delete(thread.offset);
+        update();
+      };
+      inputs.set(thread.offset, input);
+    };
+    return { addCheckbox, update };
+  }
+
   renderComments() {
     const container = this.contentEl;
+    if (this.selection && !this.isCurrent(this.selection)) {
+      if (this.selection.offsets.size && !this.selection.saving) {
+        new Notice(this.plugin.i18n.t("notice.selectionCleared"));
+      }
+      this.selection = null;
+    }
+    const position = listPosition(container.querySelector(".review-comment-list"));
     container.empty();
-    new Setting(container)
+    container.addClass("review-comment-panel");
+    const heading = new Setting(container)
       .setName(this.plugin.i18n.t("panel.viewTitle"))
       .setHeading();
 
@@ -297,7 +471,9 @@ export class CommentsView extends ItemView {
       return;
     }
 
-    const matches = parseThreads(mdView.editor.getValue());
+    const text = mdView.editor.getValue();
+    const threads = parseThreads(text);
+    const matches = this.selection ? threads.map(forExport) : threads;
 
     if (matches.length === 0) {
       container.createEl("p", {
@@ -307,11 +483,41 @@ export class CommentsView extends ItemView {
       return;
     }
 
+    const file = mdView.file;
+    if (!this.selection) {
+      heading.nameEl.createSpan({ cls: "review-comment-total", text: String(matches.length) });
+    }
+    if (!this.selection && file && this.editingOffset === null) {
+      heading.addButton(btn => {
+        btn.setTooltip(this.plugin.i18n.t("panel.exportHint"));
+        setIcon(btn.buttonEl.createSpan({ attr: { "aria-hidden": "true" } }), "list-checks");
+        btn.buttonEl.createSpan({ text: this.plugin.i18n.t("panel.select") });
+        btn.onClick(() => {
+          this.clearScheduledRender();
+          this.selection = {
+            view: mdView, file, text, offsets: new Set(), saving: false,
+            headings: commentHeadings(text, file.basename, matches,
+              this.app.metadataCache.getFileCache(file)?.headings),
+            includeHeadings: true,
+          };
+          this.renderComments();
+          container.querySelector<HTMLInputElement>(".review-comment-select-bar input")
+            ?.focus({ preventScroll: true });
+        });
+      });
+    }
+    const list = container.createDiv({ cls: "review-comment-list" });
+    list.dataset.file = file?.path ?? "";
+    const select = this.selection
+      ? this.renderSelectionBar(heading, this.selection, matches)
+      : null;
     matches.forEach((match) => {
-      const card = container.createDiv({ cls: "review-comment-card" });
+      const card = select ? list.createEl("label") : list.createDiv();
+      card.addClass("review-comment-card");
       card.dataset.type = match.entries[0].type;
 
       const header = card.createDiv({ cls: "review-comment-card-header" });
+      select?.addCheckbox(header, match);
       const icon = header.createSpan({ cls: "review-comment-card-icon" });
       icon.textContent = TYPE_ICON[match.entries[0].type] || "💬";
       const meta = header.createSpan({ cls: "review-comment-card-meta" });
@@ -338,6 +544,7 @@ export class CommentsView extends ItemView {
           .setText(reply.body);
       }
 
+      if (select) return;
       const actions = card.createDiv({ cls: "review-comment-card-actions" });
       const jumpBtn = actions.createEl("button", {
         text: this.plugin.i18n.t("panel.jump"),
@@ -380,5 +587,14 @@ export class CommentsView extends ItemView {
         this.jumpTo(mdView, match.offset, match.full.length);
       });
     });
+    select?.update();
+    if (position && position.file === list.dataset.file) {
+      if (position.bottom) {
+        list.scrollTop = list.scrollHeight;
+      } else {
+        const card = list.children[position.index] as HTMLElement | undefined;
+        if (card) list.scrollTop = card.offsetTop + Math.min(position.inset, card.offsetHeight - 1);
+      }
+    }
   }
 }
