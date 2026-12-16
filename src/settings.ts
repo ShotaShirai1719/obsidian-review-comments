@@ -24,6 +24,10 @@ export interface ReviewCommentsSettings {
   dictationApiKey: string;
   dictationEndpoint: string;
   dictationModel: string;
+  // Obsidian の外での書き換えに差分を出し、承認か却下を選ばせるかどうか
+  trackChanges: boolean;
+  // コメントの入力欄で Enter だけで保存するかどうか。切ると Cmd/Ctrl + Enter で保存する
+  enterToSubmit: boolean;
 }
 
 export const DEFAULT_SETTINGS: ReviewCommentsSettings = {
@@ -37,6 +41,8 @@ export const DEFAULT_SETTINGS: ReviewCommentsSettings = {
   dictationApiKey: "",
   dictationEndpoint: "",
   dictationModel: "",
+  trackChanges: true,
+  enterToSubmit: false,
 };
 
 export class ReviewCommentsSettingTab extends PluginSettingTab {
@@ -119,6 +125,30 @@ export class ReviewCommentsSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.autoSync)
           .onChange(async (value) => {
             this.plugin.settings.autoSync = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName(t("settings.trackChanges"))
+      .setDesc(t("settings.trackChangesDesc"))
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.trackChanges)
+          .onChange(async (value) => {
+            this.plugin.settings.trackChanges = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName(t("settings.enterToSubmit"))
+      .setDesc(t("settings.enterToSubmitDesc"))
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enterToSubmit)
+          .onChange(async (value) => {
+            this.plugin.settings.enterToSubmit = value;
             await this.plugin.saveSettings();
           }),
       );
