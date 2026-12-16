@@ -1,6 +1,6 @@
 {
   "name": "obsidian-review-comments",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Notion-style review comments for Obsidian (CriticMarkup storage).",
   "main": "main.js",
   "scripts": {
