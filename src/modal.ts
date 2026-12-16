@@ -2,7 +2,6 @@ import { Modal } from "obsidian";
 import { attachDictationButton } from "./dictation";
 import type ReviewCommentsPlugin from "./main";
 import { I18n } from "./i18n";
-import { isSubmitEnter } from "./keys";
 
 export interface CommentInputModalOptions {
   // 渡すと編集として開く。未指定なら新規追加
@@ -77,7 +76,7 @@ export class CommentInputModal extends Modal {
     cancelBtn.addEventListener("click", () => this.close());
     submitBtn.addEventListener("click", () => this.submit(textarea.value));
     textarea.addEventListener("keydown", (evt: KeyboardEvent) => {
-      if (isSubmitEnter(evt)) {
+      if ((evt.metaKey || evt.ctrlKey) && evt.key === "Enter") {
         evt.preventDefault();
         this.submit(textarea.value);
       }
