@@ -22,6 +22,7 @@ import {
 import { CommentInputModal } from "./modal";
 import { attachDictationButton } from "./dictation";
 import { appendResolved, commentHeadings, exportSelectedComments, selectionMarkdown } from "./store";
+import { isSubmitKey } from "./keys";
 
 // 打鍵ごとに全文を読み直すと大きなノートで重くなるため、少し待ってから描画する
 const RENDER_DELAY_MS = 150;
@@ -282,11 +283,13 @@ export class CommentsView extends ItemView {
 
     form.createDiv({
       cls: "review-comment-card-hint",
-      text: t("panel.editHint"),
+      text: t(
+        this.plugin.settings.enterToSubmit ? "panel.editHintEnter" : "panel.editHint"
+      ),
     });
 
     textarea.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      if (isSubmitKey(e, this.plugin.settings.enterToSubmit)) {
         e.preventDefault();
         save();
         return;
@@ -471,6 +474,8 @@ export class CommentsView extends ItemView {
     }
 
     const text = mdView.editor.getValue();
+    // コメントが残っていなくても、外での書き換えの差分は確かめられるようにする
+    this.plugin.changes.renderPanelBar(container, mdView.file, text);
     const threads = parseThreads(text);
     const matches = this.selection ? threads.map(forExport) : threads;
 

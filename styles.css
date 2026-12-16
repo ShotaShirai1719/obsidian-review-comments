@@ -710,3 +710,68 @@ label.review-comment-card:has(input:checked) {
   background: color-mix(in srgb, var(--text-error, #e64646) 15%, transparent);
   color: var(--text-error, #e64646);
 }
+
+/* Obsidian の外での書き換えの差分。新しい行は緑、元の行は赤の取り消し線 */
+.review-change-added {
+  background-color: color-mix(in srgb, var(--color-green, #2ea043) 12%, transparent);
+}
+.review-change-added-text {
+  background-color: color-mix(in srgb, var(--color-green, #2ea043) 30%, transparent);
+  border-radius: 2px;
+}
+.review-change-block {
+  margin: 4px 0 2px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--color-red, #e5534b);
+  background-color: color-mix(in srgb, var(--color-red, #e5534b) 8%, transparent);
+  border-radius: 4px;
+  font-size: var(--font-text-size);
+  user-select: text;
+}
+.review-change-removed {
+  white-space: pre-wrap;
+  color: var(--text-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--color-red, #e5534b) 70%, transparent);
+}
+.review-change-removed.is-empty::after {
+  content: "\00a0";
+}
+.review-change-removed-text {
+  background-color: color-mix(in srgb, var(--color-red, #e5534b) 25%, transparent);
+  border-radius: 2px;
+}
+.review-change-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+/* Obsidian の button の書式より強くし、テーマで大きさが変わらないようにする */
+.review-change-actions button.review-change-accept,
+.review-change-actions button.review-change-reject,
+.review-change-bar-actions button {
+  height: auto;
+  padding: 2px 10px;
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+.review-change-actions button.review-change-accept {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.review-change-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--color-green, #2ea043) 10%, transparent);
+  font-size: var(--font-ui-small);
+}
+.review-change-bar-actions {
+  display: flex;
+  gap: 6px;
+}

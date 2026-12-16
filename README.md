@@ -76,7 +76,7 @@ Switching the language updates the floating bar, the comment modal, notices, the
 2. Click the **💬 Comment** button that appears near the selection
 3. Enter your comment in the modal. Multiline notes and bullet lists are supported.
 
-To change a comment you have already written, open the side panel, press **Edit** on its card, rewrite the body and press **Save** (`Cmd/Ctrl + Enter` saves, `Esc` cancels). The author and the date recorded on the comment are kept as they were. If the note itself changed while the card was open, the edit is refused instead of overwriting the wrong range.
+To change a comment you have already written, open the side panel, press **Edit** on its card, rewrite the body and press **Save** (`Cmd/Ctrl + Enter` saves, `Esc` cancels; turn on `Save comments with Enter` in the settings to save with `Enter` and add a new line with `Shift + Enter`). The author and the date recorded on the comment are kept as they were. If the note itself changed while the card was open, the edit is refused instead of overwriting the wrong range.
 
 Alternatively:
 
@@ -113,6 +113,16 @@ Pass the `.md` file directly to Claude Code or another LLM with a prompt like:
 > Apply the edits described in the CriticMarkup comments (`{==...==}{>>...<<}`) in this file. Remove the CriticMarkup once each comment has been applied, and restore the highlighted spans to plain text.
 
 This closes the loop: comment in Obsidian → hand off to an LLM → get a clean diff back.
+
+### Reviewing the changes
+
+When a note that has comments is rewritten outside Obsidian, for example by Claude Code, the plugin shows what changed instead of leaving you to hunt for it:
+
+- In the editor, each changed passage is shown with the previous text struck through above it and the new text highlighted, with the changed characters marked.
+- Press **Accept** to keep a change or **Reject** to put the previous text back. The comments panel shows how many changes are left, with **Accept all** and **Reject all**. Both are also available as commands.
+- The plugin keeps a snapshot of each note with comments every time you edit it in Obsidian, inside its own plugin folder (`.obsidian/plugins/review-comments/baselines/`). Nothing is sent anywhere and no AI service is called. A note rewritten while Obsidian was closed is picked up the next time it starts.
+- Edits you type in Obsidian, and adding, replying to or resolving comments, do not count as outside changes. Changes from sync or other tools do, since the plugin cannot tell them apart from an AI tool.
+- While changes are waiting for review, the snapshot stays where it was, so anything you type in the note shows up as a change too. Turn the feature off with `Review changes made outside Obsidian` in the settings.
 
 ### Querying comments across the vault
 

@@ -36,6 +36,7 @@ import {
   visibleTextBefore,
 } from "./reading-selection";
 import { FloatingBar } from "./floating-bar";
+import { ChangeTracker } from "./change-review";
 import {
   dropNotesFor,
   exportComments,
@@ -51,6 +52,8 @@ export default class ReviewCommentsPlugin extends Plugin {
   // ウィンドウごとに1本。ポップアウトウィンドウは自分の document を持つため、
   // メインウィンドウの1本では増やした側にボタンの列が出ない
   private readonly floatingBars = new Map<Window, FloatingBar>();
+  // Obsidian の外で書き換えられたノートの差分と、その承認・却下
+  readonly changes = new ChangeTracker(this);
 
   async onload() {
     await this.loadSettings();
@@ -87,6 +90,24 @@ export default class ReviewCommentsPlugin extends Plugin {
       callback: () => void this.runExportComments(),
     });
 
+    this.addCommand({
+      id: "accept-all-changes",
+      name: this.i18n.t("command.acceptAllChanges"),
+      callback: () => {
+        const file = this.app.workspace.getActiveFile();
+        if (file) void this.changes.acceptAll(file.path);
+      },
+    });
+
+    this.addCommand({
+      id: "reject-all-changes",
+      name: this.i18n.t("command.rejectAllChanges"),
+      callback: () => {
+        const file = this.app.workspace.getActiveFile();
+        if (file) void this.changes.rejectAll(file.path);
+      },
+    });
+
     this.addRibbonIcon("message-circle", this.i18n.t("ribbon.tooltip"), () => {
       void this.activateView();
     });
@@ -96,7 +117,10 @@ export default class ReviewCommentsPlugin extends Plugin {
       (leaf) => new CommentsView(leaf, this)
     );
 
-    this.registerEditorExtension([createCommentDecorationExtension(this)]);
+    this.registerEditorExtension([
+      createCommentDecorationExtension(this),
+      this.changes.editorExtension(),
+    ]);
 
     this.registerMarkdownPostProcessor((el, ctx) =>
       renderCommentsInReadingMode(this, el, ctx)
@@ -104,6 +128,22 @@ export default class ReviewCommentsPlugin extends Plugin {
 
     // 起動時に復元されたポップアウトウィンドウも拾うため、レイアウトが整うまで待つ
     this.app.workspace.onLayoutReady(() => this.mountFloatingBars());
+
+    // 控えを読んでから、閉じていた間に書き換えられたノートを探す
+    await this.changes.load();
+    this.app.workspace.onLayoutReady(() => void this.changes.checkAll());
+    this.registerEvent(
+      this.app.workspace.on("file-open", (file) => void this.changes.onOpen(file))
+    );
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => void this.changes.onModify(file))
+    );
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => void this.changes.onRename(file, oldPath))
+    );
+    this.registerEvent(
+      this.app.vault.on("delete", (file) => void this.changes.onDelete(file))
+    );
     this.registerEvent(
       this.app.workspace.on("window-open", (_leaf, win) =>
         this.addFloatingBar(win)
@@ -203,6 +243,13 @@ export default class ReviewCommentsPlugin extends Plugin {
 
   async saveSettings() {
     await this.saveData(this.settings);
+  }
+
+  /** 横のパネルを描き直す。差分の件数が変わったときに呼ぶ */
+  refreshPanels() {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_COMMENTS)) {
+      if (leaf.view instanceof CommentsView) leaf.view.renderComments();
+    }
   }
 
   refreshLocale() {
