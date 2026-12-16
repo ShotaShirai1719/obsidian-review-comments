@@ -18,17 +18,31 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** 選んだ文字列から、書式の記号と改行の揺れを許す正規表現を作る */
+/**
+ * 選んだ文字列から、書式の記号と改行の揺れを許す正規表現を作る。
+ *
+ * 選択の中に記号が並ぶ部分は、1文字ずつ `[*~=`]*` で挟まず `[*~=`]{n,}` の
+ * 1つにまとめる。同じ文字の集まりを繰り返す量指定子が隣り合うと、照合の
+ * 分け方が組み合わせで増え、記号が10個並ぶだけで数十秒止まるため
+ */
 function selectionPattern(selected: string): RegExp {
-  const parts = selected
-    .split(/(\s+)/)
-    .filter((part) => part.length > 0)
-    .map((part) =>
-      /^\s+$/.test(part)
-        ? "\\s+"
-        : Array.from(part).map(escapeRegExp).join(MARKUP_RUN)
-    );
-  return new RegExp(parts.join(MARKUP_RUN), "g");
+  type Token = { kind: "space" | "markup" | "char"; src: string };
+  const tokens: Token[] = [];
+  for (const m of selected.matchAll(/(\s+)|([*~=`]+)|([\s\S])/gu)) {
+    if (m[1]) tokens.push({ kind: "space", src: "\\s+" });
+    else if (m[2]) {
+      tokens.push({ kind: "markup", src: `${MARKUP_CHAR}{${m[2].length},}` });
+    } else tokens.push({ kind: "char", src: escapeRegExp(m[3]) });
+  }
+  // 記号の並びの前後には挟まない。挟むと量指定子が隣り合う
+  const pattern = tokens
+    .map((t, i) =>
+      i > 0 && t.kind !== "markup" && tokens[i - 1].kind !== "markup"
+        ? MARKUP_RUN + t.src
+        : t.src
+    )
+    .join("");
+  return new RegExp(pattern, "gu");
 }
 
 /**
