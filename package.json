@@ -5,8 +5,7 @@
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
-    "build": "node esbuild.config.mjs production",
-    "deploy": "node esbuild.config.mjs production && node scripts/deploy.mjs"
+    "build": "node esbuild.config.mjs production"
   },
   "keywords": [
     "obsidian",
