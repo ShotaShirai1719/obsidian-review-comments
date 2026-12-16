@@ -291,7 +291,7 @@ async function transcribe(
   const payload: unknown = response.json;
   const text =
     payload && typeof payload === "object" && "text" in payload
-      ? (payload as { text: unknown }).text
+      ? payload.text
       : undefined;
   return typeof text === "string" ? text.trim() : "";
 }

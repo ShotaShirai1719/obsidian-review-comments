@@ -70,7 +70,7 @@ export class ChangeTracker {
 
   private get dir(): string {
     return normalizePath(
-      `${this.plugin.manifest.dir ?? `.obsidian/plugins/${this.plugin.manifest.id}`}/baselines`
+      `${this.plugin.manifest.dir ?? `${this.plugin.app.vault.configDir}/plugins/${this.plugin.manifest.id}`}/baselines`
     );
   }
 
@@ -355,15 +355,12 @@ export class ChangeTracker {
 
   /** 編集画面に差分を描く拡張と、打鍵を記録する拡張 */
   editorExtension(): Extension {
-    const tracker = this;
     const field = StateField.define<DecorationSet>({
-      create: (state) => buildDecorations(tracker, state),
-      update(deco, tr) {
-        if (tr.docChanged || tr.effects.some((e) => e.is(refreshChanges))) {
-          return buildDecorations(tracker, tr.state);
-        }
-        return deco;
-      },
+      create: (state) => buildDecorations(this, state),
+      update: (deco, tr) =>
+        tr.docChanged || tr.effects.some((e) => e.is(refreshChanges))
+          ? buildDecorations(this, tr.state)
+          : deco,
       provide: (f) => EditorView.decorations.from(f),
     });
     const userEdits = EditorView.updateListener.of((update) => {
@@ -373,7 +370,7 @@ export class ChangeTracker {
       );
       if (!byUser) return;
       const path = update.state.field(editorInfoField, false)?.file?.path;
-      if (path) tracker.noteUserEdit(path);
+      if (path) this.noteUserEdit(path);
     });
     return [field, userEdits];
   }

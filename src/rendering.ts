@@ -709,7 +709,10 @@ async function loadSourceText(
   return file ? plugin.app.vault.cachedRead(file) : null;
 }
 
-const escapePipes = (s: string) => s.replace(/(?<!\\)\|/g, "\\|");
+// 前に `\` の無い `|` だけを `\|` にする。後読みは iOS 16.4 より前で読めず、
+// 正規表現の作成でプラグインごと読み込めなくなるため、`\|` も一緒に拾って残す
+const escapePipes = (s: string) =>
+  s.replace(/\\?\|/g, (m) => (m === "|" ? "\\|" : m));
 
 // 表のセルの中の記法は区切りの `|` が `\|` と書かれる
 const isTableEscaped = (full: string) => /\{>>[^|]*?\\\|/.test(full);
